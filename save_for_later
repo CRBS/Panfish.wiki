@@ -1,0 +1,58 @@
+This **shadow** job is actually the **panfishline** command which acts as a placeholder and its purpose is to insert the actual job into the Panfish database and wait for the job to complete at which point it exits.  The Panfish database is a file system database that has this structure shown in a [tree][tree] like view:
+
+```Bash
+.
+|-- local_shadow.q
+|   |-- batched
+|   |-- batchedandchummed
+|   |-- done
+|   |-- failed
+|   |-- kill
+|   |-- queued
+|   |   `-- 6
+|   |-- running
+|   `-- submitted
+`-- remoteone_shadow.q
+    |-- batched
+    |-- batchedandchummed
+    |-- done
+    |-- failed
+    |-- kill
+    |-- queued
+    |-- running
+    `-- submitted
+```
+The **shadow** job, **panfishline**, uses the queue [OGS][opengridscheduler] placed it in to decide where to save the job in the database. Under the **_shadow.q** directory are directories that denote job states.  **panfishline** initially places new jobs under the **submitted** directory. An example job entry, a text file named JOBID.TASKID, looks like the following:
+
+```Bash
+current.working.dir=/home/foo
+job.name=panfishline
+command.to.run=export PANFISH_BASEDIR="";export PANFISH_SCRATCH="/tmp";export JOB_ID="6";export SGE_TASK_ID="";export SGE_TASK_STEPSIZE="undefined";export SGE_TASK_LAST="undefined";$PANFISH_BASEDIR/home/foo/test.sh > $PANFISH_BASEDIR/home/foo/out 2> $PANFISH_BASEDIR/home/foo/err
+walltime=168:00:00
+account=
+```
+
+Panfish takes the entries and based on the cluster selected sees if jobs can be batched together on a single node to run in a combination of serial/parallel.  This is needed cause on various clusters the queues often allocate an entire node to a job and that node can have multiple cores and under subscribing tasks to the node can be quite wasteful.  Panfish will only batch jobs sharing the same working directory since Panfish creates a directory and command files within that working directory for the real job.  Below is a figure showing how batching works:
+
+![panfishbatching](images/panfishbatching.png)
+
+Panfish uses the information along with a customizable template file that looks like the following for an [OGS][opengridscheduler] job to generate the **real** job
+
+```Bash
+#!/bin/sh
+#
+# request Bourne shell as shell for job
+#$ -S /bin/sh
+#$ -V
+#$ -wd @PANFISH_JOB_CWD@
+#$ -o @PANFISH_JOB_STDOUT_PATH@
+#$ -e @PANFISH_JOB_STDERR_PATH@
+#$ -N @PANFISH_JOB_NAME@
+#$ -q all.q
+#$ -l h_rt=@PANFISH_WALLTIME@
+
+echo "SGE Id:  ${JOB_ID}.${SGE_TASK_ID}"
+
+/usr/bin/time -p @PANFISH_RUN_JOB_SCRIPT@ @PANFISH_JOB_FILE@
+```
+In the above template file for an [OGS][opengridscheduler] cluster the values surrounded by **@** are variables that are replaced by Panfish.  
